@@ -89,6 +89,11 @@ class Reclaim(unittest.TestCase):
 
 
 class Misc(unittest.TestCase):
+    def test_too_many_fetch_failures_is_unreliable(self):
+        self.assertTrue(s.unreliable(total=0, errors=0))
+        self.assertTrue(s.unreliable(total=2000, errors=101))
+        self.assertFalse(s.unreliable(total=2000, errors=100))
+
     def test_limit_up_history(self):
         self.assertTrue(s.had_limit_up(flat(10) + [bar(13_000)]))
         self.assertFalse(s.had_limit_up(flat(20)))

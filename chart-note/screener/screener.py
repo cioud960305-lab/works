@@ -250,6 +250,11 @@ def add_charts(rows):
         list(pool.map(chart, rows))
 
 
+def unreliable(total, errors):
+    """종목을 못 받았거나 5% 넘게 실패하면 결과를 믿지 않는다."""
+    return total == 0 or errors > total * 0.05
+
+
 def main():
     ap = argparse.ArgumentParser(description="국내 주식 일봉 조건 검색기")
     ap.add_argument("--limit", type=int, help="시장별 시총 상위 N개만")
@@ -262,6 +267,8 @@ def main():
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(analyze, stocks))
     errors = results.count("error")
+    if unreliable(len(stocks), errors):
+        raise SystemExit(f"시세 수신 실패가 많아 중단합니다: {errors}/{len(stocks)}")
     rows = [r for r in results if isinstance(r, dict)]
     rows.sort(key=lambda r: (-len(r["신호"].split()), r["상한가이력"] == "", -r["20일평균거래대금(억)"]))
     header = state + [f"검사 {len(stocks)}종목, 후보 {len(rows)}종목, 시세 수신 실패 {errors}종목",

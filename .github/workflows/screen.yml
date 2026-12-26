@@ -1,0 +1,49 @@
+name: 종목 검색 갱신
+
+on:
+  schedule:
+    - cron: "17 7 * * 1-5"    # 16:17 KST, 정규장 마감 후
+    - cron: "37 11 * * 1-5"   # 20:37 KST, 애프터마켓 마감 후
+  workflow_dispatch:
+  push:                        # 검색기를 고치면 시험 실행 (main 이 아니면 저장하지 않음)
+    paths: [".github/workflows/screen.yml", "chart-note/screener/**"]
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: screen-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 테스트
+        working-directory: chart-note/screener
+        run: python -m unittest test_screener test_report
+      - name: 검색
+        working-directory: chart-note/screener
+        run: python screener.py --publish ../results.html
+      - name: 결과 저장
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- chart-note/results.html; then
+            echo "변경 없음 (휴장일 등)"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update screener results" -- chart-note/results.html
+          git pull --rebase
+          git push
+          # GITHUB_TOKEN 으로 올린 커밋은 Pages 빌드를 자동으로 일으키지 않아 직접 요청한다
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
