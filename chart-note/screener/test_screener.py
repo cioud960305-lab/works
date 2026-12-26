@@ -15,13 +15,18 @@ class Aligned(unittest.TestCase):
     def test_fresh_alignment_after_downtrend(self):
         bars = [bar(20_000 - i * 80) for i in range(100)]          # 역배열
         bars += flat(60, 12_000)                                    # 바닥 횡보
-        bars += [bar(12_000 + i * 60) for i in range(1, 30)]        # 상승 전환
+        bars += [bar(12_000 + i * 60, v=500_000 if i == 1 else 100_000) for i in range(1, 30)]
         hits = [n for n in range(160, len(bars) + 1) if s.early_alignment(bars[:n])]
         self.assertTrue(hits)
 
-    def test_collapsed_below_ma20_is_not_early(self):
+    def test_without_volume_spike_fails(self):
         bars = [bar(20_000 - i * 80) for i in range(100)] + flat(60, 12_000)
         bars += [bar(12_000 + i * 60) for i in range(1, 30)]
+        self.assertFalse(any(s.early_alignment(bars[:n]) for n in range(160, len(bars) + 1)))
+
+    def test_collapsed_below_ma20_is_not_early(self):
+        bars = [bar(20_000 - i * 80) for i in range(100)] + flat(60, 12_000)
+        bars += [bar(12_000 + i * 60, v=500_000 if i == 1 else 100_000) for i in range(1, 30)]
         n = next(n for n in range(160, len(bars) + 1) if s.early_alignment(bars[:n]))
         self.assertFalse(s.early_alignment(bars[:n - 1] + [bar(10_000)]))
 
@@ -36,6 +41,11 @@ class BaseCandle(unittest.TestCase):
 
     def test_quiet_pullback_holding_open(self):
         after = [bar(11_200, o=11_400, v=200_000), bar(10_900, o=11_100, v=150_000)]
+        self.assertTrue(s.base_candle_pullback(self.setup_bars(after)))
+
+    def test_newer_broken_candle_does_not_hide_older_one(self):
+        after = [bar(11_200, v=100_000), bar(12_500, o=11_100, v=1_000_000),
+                 bar(11_000, o=12_400, v=200_000), bar(11_000, v=200_000)]
         self.assertTrue(s.base_candle_pullback(self.setup_bars(after)))
 
     def test_close_below_base_open_fails(self):
@@ -64,9 +74,15 @@ class YangEumYang(unittest.TestCase):
 
 
 class Reclaim(unittest.TestCase):
-    def test_first_close_back_above_broken_support(self):
-        bars = flat(130) + [bar(9_300) for _ in range(15)] + [bar(10_100, o=9_400)]
+    def test_first_close_back_above_after_double_bottom(self):
+        w = [9_500, 9_200, 9_000, 9_300, 9_600, 9_800, 9_600, 9_300, 9_050, 9_300, 9_600]
+        bars = flat(130) + [bar(c) for c in w] + [bar(10_100, o=9_600)]
         self.assertTrue(s.reclaim_broken_support(bars))
+
+    def test_single_bottom_fails(self):
+        v = [9_600, 9_400, 9_200, 9_000, 9_200, 9_400, 9_600, 9_800]
+        bars = flat(130) + [bar(c) for c in v] + [bar(10_100, o=9_800)]
+        self.assertFalse(s.reclaim_broken_support(bars))
 
     def test_never_broken_fails(self):
         self.assertFalse(s.reclaim_broken_support(flat(150)))

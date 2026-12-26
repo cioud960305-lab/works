@@ -24,10 +24,12 @@ CONFIG = {
     "early_lookback": 10,         # 정배열이 된 지 이 일수 이내
     "early_max_gap": 0.10,        # 20일선 위 이격 상한
     "early_min_gap": -0.03,       # 20일선 아래 허용 폭
-    "base_gain": 0.10,            # 기준봉: 전일 대비 상승률
+    "base_gain": 0.07,            # 기준봉: 전일 대비 상승률
     "base_volume_x": 3.0,         # 기준봉: 직전 20일 평균 거래량 배수
     "base_max_age": 10,           # 기준봉 이후 눌림 최대 일수
     "pullback_volume": 0.5,       # 눌림 거래량 / 기준봉 거래량 상한
+    "spike_days": 20,             # 정배열 초입: 이 일수 안에 거래량 급증이 있어야 함
+    "spike_volume_x": 3.0,
     "box_days": 60,
     "box_width": 1.35,            # 박스 고가/저가 상한
     "box_volume_x": 2.0,
@@ -52,11 +54,16 @@ def aligned(bars, back=0):
     return c is not None and a > b > c
 
 
+def had_volume_spike(bars):
+    return any(bars[i].volume >= CONFIG["spike_volume_x"] * avg_volume(bars, i)
+               for i in range(max(1, len(bars) - CONFIG["spike_days"]), len(bars)))
+
+
 def early_alignment(bars):
-    """정배열 초입: 5>20>60 이 최근에 완성, 그 전 60일 안에 20<60(역배열) 구간이 있었고, 이격이 작다."""
+    """정배열 초입: 5>20>60 이 최근에 완성, 그 전 60일 안에 20<60(역배열) 구간이 있었고, 이격이 작고, 최근 거래량이 터졌다."""
     if len(bars) < 130 or not aligned(bars):
         return False
-    if aligned(bars, CONFIG["early_lookback"]):
+    if aligned(bars, CONFIG["early_lookback"]) or not had_volume_spike(bars):
         return False
     was_reverse = any(ma(bars, 20, k) < ma(bars, 60, k) for k in range(1, 61))
     gap = bars[-1].close / ma(bars, 20) - 1
@@ -81,9 +88,10 @@ def base_candle_pullback(bars):
         if not is_base_candle(bars, i):
             continue
         base, after = bars[i], bars[i + 1:]
-        return (all(x.close >= base.open for x in after)
+        if (all(x.close >= base.open for x in after)
                 and after[-1].close <= base.close
-                and after[-1].volume <= CONFIG["pullback_volume"] * base.volume)
+                and after[-1].volume <= CONFIG["pullback_volume"] * base.volume):
+            return True
     return False
 
 
@@ -109,8 +117,18 @@ def yang_eum_yang(bars):
             and today.close > (down.open + down.close) / 2)
 
 
+def double_bottom(bars):
+    """5봉 이상 떨어진 두 저점(가격 차 7% 이내)과 그 사이 5% 이상 반등."""
+    lows = [i for i in range(len(bars) - 2)
+            if bars[i].low == min(x.low for x in bars[max(0, i - 2):i + 3])]
+    return any(j - i >= 5
+               and abs(bars[j].low / bars[i].low - 1) <= 0.07
+               and max(x.high for x in bars[i:j]) >= 1.05 * max(bars[i].low, bars[j].low)
+               for i in lows for j in lows if j > i)
+
+
 def reclaim_broken_support(bars):
-    """깬자리 재돌파(깬돌지의 단순 근사): 과거 지지 저점이 깨진 뒤 오늘 처음 종가로 되찾았다."""
+    """깬자리 재돌파(깬돌지의 단순 근사): 과거 지지 저점이 깨진 뒤 쌍바닥을 만들고 오늘 처음 종가로 되찾았다."""
     if len(bars) < 120:
         return False
     support = min(x.low for x in bars[-120:-40])
@@ -118,7 +136,9 @@ def reclaim_broken_support(bars):
     broke = next((k for k, x in enumerate(recent) if x.close < support * 0.97), None)
     if broke is None:
         return False
-    return all(x.close <= support for x in recent[broke:]) and bars[-1].close > support
+    return (all(x.close <= support for x in recent[broke:])
+            and bars[-1].close > support
+            and double_bottom(bars[-40 + broke:]))
 
 
 def had_limit_up(bars):
