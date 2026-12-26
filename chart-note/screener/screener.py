@@ -24,7 +24,7 @@ CONFIG = {
     "early_lookback": 10,         # 정배열이 된 지 이 일수 이내
     "early_max_gap": 0.10,        # 20일선 위 이격 상한
     "early_min_gap": -0.03,       # 20일선 아래 허용 폭
-    "base_gain": 0.07,            # 기준봉: 전일 대비 상승률
+    "base_gain": 0.10,            # 기준봉: 전일 대비 상승률
     "base_volume_x": 3.0,         # 기준봉: 직전 20일 평균 거래량 배수
     "base_max_age": 10,           # 기준봉 이후 눌림 최대 일수
     "pullback_volume": 0.5,       # 눌림 거래량 / 기준봉 거래량 상한
