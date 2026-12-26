@@ -12,10 +12,11 @@
 Python 3만 있으면 됩니다. 코스피·코스닥 전 종목 검색에 5분 정도 걸립니다.
 
 ```bash
-python3 screener.py
+python3 screener.py --publish ../results.html
 ```
 
-결과는 `output/results.csv`, `output/results.html`에 저장됩니다.
+결과는 `output/results.csv`, `output/results.html`에 저장됩니다. HTML에는 종목별 캔들 차트(일봉·주봉, 5·10·20·60선)가 들어 있습니다.
+`--publish`를 주면 앱의 "종목" 화면(`../results.html`)도 갱신합니다.
 
 | 신호 | 조건 (기준값은 `screener.py`의 `CONFIG`) |
 |---|---|
@@ -30,5 +31,5 @@ python3 screener.py
 테스트:
 
 ```bash
-python3 -m unittest test_screener
+python3 -m unittest test_screener test_report
 ```

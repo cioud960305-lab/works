@@ -8,7 +8,6 @@
 """
 import argparse
 import csv
-import html
 import json
 import re
 import time
@@ -16,6 +15,8 @@ import urllib.request
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import report
 
 Bar = namedtuple("Bar", "date open high low close volume")
 
@@ -236,25 +237,24 @@ def write_outputs(rows, header_lines, out):
     cols = ["기준일", "시장", "코드", "종목", "종가", "등락률%", "20일평균거래대금(억)",
             "20일선이격%", "상한가이력", "신호"]
     with open(out / "results.csv", "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, cols)
+        w = csv.DictWriter(f, cols, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    cells = lambda tag, vals: "<tr>" + "".join(f"<{tag}>{html.escape(str(v))}</{tag}>" for v in vals) + "</tr>"
-    page = (
-        '<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<title>조건 검색 결과</title><style>body{font-family:sans-serif;margin:16px}table{border-collapse:collapse;font-size:14px}"
-        "td,th{border:1px solid #ccc;padding:4px 8px;white-space:nowrap}th{background:#f2f2f2}div{overflow-x:auto}</style>"
-        + "".join(f"<p>{html.escape(x)}</p>" for x in header_lines)
-        + "<div><table>" + cells("th", cols) + "".join(cells("td", [r[c] for c in cols]) for r in rows)
-        + "</table></div></html>"
-    )
-    (out / "results.html").write_text(page, encoding="utf-8")
+
+
+def add_charts(rows):
+    def chart(row):
+        row["chart"] = report.chart_data(daily(row["코드"], report.HISTORY_DAYS))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(chart, rows))
 
 
 def main():
     ap = argparse.ArgumentParser(description="국내 주식 일봉 조건 검색기")
     ap.add_argument("--limit", type=int, help="시장별 시총 상위 N개만")
     ap.add_argument("--out", default="output", type=Path)
+    ap.add_argument("--publish", type=Path, help="결과 HTML을 이 경로에도 저장")
     args = ap.parse_args()
 
     state = [market_state("KOSPI"), market_state("KOSDAQ")]
@@ -266,7 +266,12 @@ def main():
     rows.sort(key=lambda r: (-len(r["신호"].split()), r["상한가이력"] == "", -r["20일평균거래대금(억)"]))
     header = state + [f"검사 {len(stocks)}종목, 후보 {len(rows)}종목, 시세 수신 실패 {errors}종목",
                       "후보 목록이며 매수 추천이 아닙니다. 장중 실행 시 당일 봉은 미완성입니다."]
+    add_charts(rows)
     write_outputs(rows, header, args.out)
+    page = report.render(rows, header)
+    (args.out / "results.html").write_text(page, encoding="utf-8")
+    if args.publish:
+        args.publish.write_text(page, encoding="utf-8")
     print("\n".join(header))
     for name in SIGNALS:
         print(f"  {name}: {sum(name in r['신호'].split() for r in rows)}")

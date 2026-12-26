@@ -102,6 +102,7 @@ ul{margin:6px 0;padding-left:18px}
 </main>
 <nav>
   <button data-tab="check" aria-selected="true">체크</button>
+  <button data-href="results.html">종목</button>
   <button data-tab="log">일지</button>
   <button data-tab="patterns">도해</button>
   <button data-tab="rules">규칙</button>
@@ -285,7 +286,10 @@ function show(tab) {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
   window.scrollTo(0, 0);
 }
-document.querySelector("nav").onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
+document.querySelector("nav").onclick = e => {
+  if (e.target.dataset.href) location.href = e.target.dataset.href;
+  else if (e.target.dataset.tab) show(e.target.dataset.tab);
+};
 update(); renderLog();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>

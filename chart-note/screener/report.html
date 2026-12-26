@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>조건 검색 결과</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#111827;--sub:#6b7280;--line:#e5e7eb;--up:#d92d20;--down:#1d4ed8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b22;--ink:#e8eaed;--sub:#9aa0aa;--line:#2b303a;--up:#ff6b5e;--down:#6c9bff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:860px;margin:0 auto;padding:12px}
+h1{font-size:19px;margin:4px 0}p{margin:2px 0;color:var(--sub);font-size:13px}a{color:var(--sub)}
+input{width:100%;padding:9px;margin:10px 0 6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
+button{font:inherit;font-size:13px;padding:5px 11px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+h2{font-size:15px;margin:16px 0 8px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+summary{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary small{color:var(--sub);display:block;font-size:12px}
+.price{text-align:right;white-space:nowrap}.up{color:var(--up)}.down{color:var(--down)}
+.body{padding:0 10px 10px}
+canvas{width:100%;height:340px;display:block;touch-action:pan-y}
+.info{min-height:20px;font-size:12px;color:var(--sub)}
+.legend{font-size:12px;color:var(--sub)}.legend b{margin-right:8px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="index.html" id="back" hidden>← 차트 노트</a></p>
+<h1>조건 검색 결과</h1>
+<div id="head"></div>
+<input id="q" type="search" placeholder="종목명·코드 검색">
+<div class="bar" id="filters"></div>
+<div id="list"></div>
+</main>
+<script>
+"use strict";
+const DATA = __DATA__;
+const MA = [[5, "#f59e0b"], [10, "#ec4899"], [20, "#10b981"], [60, "#8b5cf6"]];
+const VIEWS = [["일봉 6개월", "d", 125], ["일봉 1년", "d", 250], ["주봉", "w", 104]];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = n => n.toLocaleString("ko-KR");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const day = d => `${d.slice(2, 4)}.${d.slice(4, 6)}.${d.slice(6)}`;
+
+function draw(canvas, rows, info, hover) {
+  const W = canvas.clientWidth, H = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+  const GUT = 58, PH = H - 90, VT = H - 72, VH = 54, step = (W - GUT) / rows.length;
+  const prices = rows.flatMap(r => [r[2], r[3], ...r.slice(6).filter(v => v !== null)]);
+  const lo = Math.min(...prices), hi = Math.max(...prices), maxV = Math.max(...rows.map(r => r[5]));
+  const y = v => 8 + (hi - v) / (hi - lo || 1) * (PH - 16);
+  const x = i => step * i + step / 2;
+  g.font = "11px system-ui"; g.strokeStyle = css("--line"); g.fillStyle = css("--sub");
+  for (let k = 0; k <= 4; k++) {
+    const v = lo + (hi - lo) * k / 4;
+    g.beginPath(); g.moveTo(0, y(v)); g.lineTo(W - GUT, y(v)); g.stroke();
+    g.fillText(num(Math.round(v)), W - GUT + 4, y(v) + 4);
+  }
+  rows.forEach((r, i) => {
+    const [, o, h, l, c, v] = r, w = Math.max(1, step * .68);
+    g.fillStyle = g.strokeStyle = css(c >= o ? "--up" : "--down");
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x(i), y(h)); g.lineTo(x(i), y(l)); g.stroke();
+    g.fillRect(x(i) - w / 2, y(Math.max(o, c)), w, Math.max(1, Math.abs(y(o) - y(c))));
+    g.globalAlpha = .55; g.fillRect(x(i) - w / 2, VT + VH - v / maxV * VH, w, v / maxV * VH); g.globalAlpha = 1;
+  });
+  MA.forEach(([, color], k) => {
+    g.strokeStyle = color; g.lineWidth = 1.3; g.beginPath();
+    let pen = false;
+    rows.forEach((r, i) => {
+      const v = r[6 + k];
+      if (v === null) return;
+      pen ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); pen = true;
+    });
+    g.stroke();
+  });
+  g.fillStyle = css("--sub");
+  [0, .5, 1].forEach(f => {
+    const i = Math.round((rows.length - 1) * f);
+    g.textAlign = f === 0 ? "left" : f === 1 ? "right" : "center";
+    g.fillText(day(rows[i][0]), x(i), H - 4);
+  });
+  g.textAlign = "left";
+  const at = hover === undefined ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, Math.floor(hover / step)));
+  if (hover !== undefined) {
+    g.strokeStyle = css("--sub"); g.lineWidth = 1; g.beginPath(); g.moveTo(x(at), 0); g.lineTo(x(at), VT + VH); g.stroke();
+  }
+  const r = rows[at];
+  info.textContent = `${day(r[0])}  시 ${num(r[1])}  고 ${num(r[2])}  저 ${num(r[3])}  종 ${num(r[4])}  거래량 ${num(r[5])}`;
+}
+
+if (location.protocol.startsWith("http")) document.getElementById("back").hidden = false;
+
+const redraws = new Map();
+function setup(details, row) {
+  if (redraws.has(details)) return redraws.get(details)();
+  const body = details.querySelector(".body");
+  body.innerHTML = `<div class="bar">${VIEWS.map((v, i) => `<button data-v="${i}" aria-pressed="${i === 0}">${v[0]}</button>`).join("")}</div>
+    <div class="legend">${MA.map(([n, c]) => `<b style="color:${c}">― ${n}</b>`).join("")}</div>
+    <div class="info"></div><canvas></canvas>
+    <p><a href="https://finance.naver.com/item/main.naver?code=${encodeURIComponent(row["코드"])}" target="_blank" rel="noopener">네이버 금융에서 보기</a></p>`;
+  const canvas = body.querySelector("canvas"), info = body.querySelector(".info");
+  let view = 0;
+  const redraw = hover => { const [, key, n] = VIEWS[view]; draw(canvas, row.chart[key].slice(-n), info, hover); };
+  body.querySelector(".bar").onclick = e => {
+    if (e.target.dataset.v === undefined) return;
+    view = Number(e.target.dataset.v);
+    body.querySelectorAll("[data-v]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v == view));
+    redraw();
+  };
+  canvas.onpointermove = canvas.onpointerdown = e => redraw(e.offsetX);
+  redraws.set(details, redraw);
+  redraw();
+}
+
+let signal = "전체";
+const SIGNALS = ["정배열초입", "기준봉눌림", "박스돌파", "양음양", "깬자리재돌파"];
+const inSignal = s => DATA.rows.filter(r => r["신호"].split(" ").includes(s));
+document.getElementById("head").innerHTML = DATA.header.map(t => `<p>${esc(t)}</p>`).join("");
+document.getElementById("filters").innerHTML = ["전체", ...SIGNALS].map(s =>
+  `<button data-s="${s}" aria-pressed="${s === signal}">${s} ${s === "전체" ? DATA.rows.length : inSignal(s).length}</button>`).join("");
+
+function item(row) {
+  const d = document.createElement("details"), up = row["등락률%"] >= 0;
+  d.innerHTML = `<summary><span><b>${esc(row["종목"])}</b> <small>${esc(row["시장"])} ${esc(row["코드"])} · ${esc(row["신호"])}${row["상한가이력"] ? " · 상한가이력" : ""}</small></span>
+    <span class="price ${up ? "up" : "down"}">${num(row["종가"])}<small class="${up ? "up" : "down"}">${up ? "+" : ""}${row["등락률%"]}%</small></span></summary><div class="body"></div>`;
+  d.addEventListener("toggle", () => d.open && setup(d, row));
+  return d;
+}
+
+/* 신호별 구역. 두 신호에 걸린 종목은 양쪽에 나온다. */
+const groups = SIGNALS.map(name => {
+  const section = document.createElement("section");
+  section.innerHTML = "<h2></h2>";
+  const items = inSignal(name).map(row => [item(row), row]);
+  items.forEach(([d]) => section.append(d));
+  document.getElementById("list").append(section);
+  return { name, section, items };
+});
+function filter() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  groups.forEach(({ name, section, items }) => {
+    items.forEach(([d, r]) => d.hidden = !(r["종목"] + r["코드"]).toLowerCase().includes(q));
+    const shown = items.filter(([d]) => !d.hidden).length;
+    section.querySelector("h2").textContent = `${name} ${shown}종목`;
+    section.hidden = signal === "전체" ? Boolean(q) && !shown : signal !== name;
+  });
+}
+filter();
+document.getElementById("q").oninput = filter;
+document.getElementById("filters").onclick = e => {
+  if (!e.target.dataset.s) return;
+  signal = e.target.dataset.s;
+  document.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === signal));
+  filter();
+};
+window.addEventListener("resize", () => redraws.forEach((redraw, d) => d.open && redraw()));
+</script>
+</body>
+</html>
